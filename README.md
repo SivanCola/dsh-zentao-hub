@@ -115,6 +115,8 @@ npm test     # 117 项：纯函数、v1/v2/cli 三条读通道、回写计划与
 
 改完代码后，已安装的 bundle 需要重启 DSH 才会加载新的 JS 代次。
 
+发布走 npm Trusted Publishing：在 npmjs.com 的 `dsh-zentao-hub` 包设置里添加 GitHub Actions Trusted Publisher（用户 `SivanCola`、仓库 `dsh-zentao-hub`、workflow `publish.yml`，并允许 `npm publish`）。之后推送一个与 `package.json` 版本一致的 tag（如 `v0.4.0`）即可触发 `.github/workflows/publish.yml`，无需 npm token 或 OTP，发布时自动生成 provenance。
+
 ## 行为说明（几处容易误以为是 bug 的地方）
 
 - **worktree 模式下分支已在别处检出**：不再报错，直接复用那个检出目录（你自己的仓库最常见），并在派发前检查该目录有没有正在跑的会话。

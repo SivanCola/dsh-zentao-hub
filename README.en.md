@@ -101,6 +101,8 @@ npm test     # 117 tests: pure helpers, the three read channels, write planning/
 
 An installed bundle needs a DSH restart to load the new JS generation.
 
+Releases use npm Trusted Publishing: add a GitHub Actions trusted publisher on npmjs.com for `dsh-zentao-hub` (user `SivanCola`, repository `dsh-zentao-hub`, workflow `publish.yml`, with direct `npm publish` allowed). Pushing a tag that matches the `package.json` version (e.g. `v0.4.0`) triggers `.github/workflows/publish.yml`; no npm token or OTP is needed and provenance is generated automatically.
+
 ## Limitations
 
 - Write-back covers 开始 / 解决 / 关闭 only; no field editing, and `consumed` is passed through but has no UI yet.
