@@ -107,6 +107,7 @@ test('client registers a main panel and a sidebar icon that both render', async 
       owner: '王如涛',
       url: 'https://z.example.com/task-view-31.html',
       priorityLabel: 'P1',
+      created: '2026-11-20 10:00:00',
     },
     onDispatch: () => {},
     onOpen: () => {},
@@ -115,6 +116,12 @@ test('client registers a main panel and a sidebar icon that both render', async 
   assert.match(rowMarkup, /#31/)
   assert.match(rowMarkup, /进行中/)
   assert.match(rowMarkup, /P1/)
+  assert.match(rowMarkup, /createdAt 2026-11-20/)
+  const rowNodes = expand(rowNode)
+  assert.ok(rowNodes.some((node) => String(node.props?.className ?? '').includes('tt-prio tt-prio-p1')))
+  const rowTitle = rowNodes.find((node) => node.type === 'a')
+  assert.match(rowTitle.props.className, /tt-story-title-link/)
+  assert.match(render(rowTitle), /<svg>/)
   assert.equal(rowNode.props.className, 'tt-srow')
   const cells = rowNode.props.children.filter(Boolean)
   assert.equal(cells.length, 5)
@@ -330,14 +337,25 @@ test('dispatching a ZenTao business requirement preserves its type in the API re
     return expand(Panel({ t: (key) => key }))
   }
   const button = (label) => nodes().find((node) => node.type === 'button' && node.props.children === label)
-  assert.ok(nodes().some((node) => node.props?.className === 'tt-board'))
-  assert.equal(button('listView'), undefined)
-  assert.equal(button('boardView'), undefined)
-  const releaseColumn = () => nodes().find((node) => node.type === 'h2' && node.props.children[0] === '已发布')
-  assert.equal(releaseColumn(), undefined)
+  const board = () => nodes().find((node) => String(node.props?.className ?? '').split(' ').includes('tt-board'))
+  // One status group renders as an auto-fill card grid instead of a single
+  // 1900px-wide column; list and board are both offered as view modes.
+  assert.match(board().props.className, /\btt-board-single\b/)
+  assert.ok(button('listView'))
+  assert.ok(button('boardView'))
+  button('listView').props.onClick()
+  assert.equal(board(), undefined)
+  assert.ok(nodes().some((node) => node.props?.className === 'tt-list'))
+  assert.match(button('listView').props.className, /\btt-tab-on\b/)
+  button('boardView').props.onClick()
+  assert.match(board().props.className, /\btt-board-single\b/)
+  // Configured statuses order the columns, but empty columns are not shown.
+  const groupHeading = () => nodes().find((node) => node.type === 'h2')
+  assert.equal(groupHeading().props.children[0], 'unknownStatus')
+  assert.equal(nodes().some((node) => node.type === 'h2' && node.props.children[0] === '已发布'), false)
   const allTab = nodes().find((node) => node.type === 'button' && node.props.children?.[0] === 'filterAll')
   allTab.props.onClick()
-  assert.equal(releaseColumn().props.children[1].props.children, 0)
+  assert.equal(groupHeading().props.children[1].props.children, 1)
   const searchControl = () => nodes().find((node) => node.props?.className === 'tt-search-control')
   const searchInput = () => expand(searchControl()).find((node) => node.type === 'input')
   assert.equal(searchInput(), undefined)
@@ -345,7 +363,7 @@ test('dispatching a ZenTao business requirement preserves its type in the API re
   assert.equal(searchInput().props.autoFocus, true)
   searchInput().props.onChange({ target: { value: '没有匹配的任务' } })
   assert.equal(button('dispatch'), undefined)
-  assert.equal(releaseColumn(), undefined)
+  assert.equal(groupHeading(), undefined)
   searchInput().props.onKeyDown({ key: 'Escape', preventDefault() {} })
   assert.equal(searchInput(), undefined)
   button('dispatch').props.onClick()
@@ -519,8 +537,17 @@ test('the board groups source status labels and searches parent IDs and applicat
   const closed = { ...developing, id: '5', status: 'closed', vStatus: '已关闭', completed: true }
   const groups = groupByStatus([...stories, developing, testing, closed], '未知', ['已上线', '待发布(测试通过)'])
   assert.deepEqual(groups.map(({ name, stories }) => [name, stories.length]), [
-    ['已上线', 1], ['进行中', 1], ['研发中', 1], ['测试中', 1], ['已关闭', 1], ['待发布(测试通过)', 0],
+    ['已上线', 1], ['进行中', 1], ['研发中', 1], ['测试中', 1], ['已关闭', 1],
   ])
+  // Known statuses follow ZenTao's workflow order even when the data arrives
+  // in another order, and empty statuses do not become zero-count columns.
+  const ordered = groupByStatus(
+    [{ id: 'a', vStatus: '已关闭' }, { id: 'b', vStatus: '已完成' }, { id: 'c', vStatus: '未开始' }, { id: 'd', vStatus: '进行中' }],
+    '未知',
+    ['未开始', '进行中', '已完成', '已关闭'],
+  )
+  assert.deepEqual(ordered.map((group) => group.name), ['未开始', '进行中', '已完成', '已关闭'])
+  assert.equal(groupByStatus([{ id: 'e', vStatus: '某未知状态' }], '未知', ['未开始', '进行中']).length, 1)
   assert.deepEqual(filterStories(stories, '#100427 导出', 'tapd:12', '客户端'), [stories[0]])
   assert.deepEqual(filterStories(stories, '', 'zentao:12', ''), [stories[1]])
 })
@@ -647,16 +674,16 @@ test('the bug matrix groups 严重程度 × 状态 and keeps strays reachable', 
   assert.deepEqual(matrix.stray.map((item) => item.id), ['bug-6'])
 })
 
-test('write actions follow the item state', async () => {
+test('write actions follow the item state and keep one primary action', async () => {
   let captured
   globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }
   await import('../lib/client.js')
-  const { WriteMenu, TaskActions, actionsFor } = (captured ?? globalThis.__taskHubBundle).factory(() => fakeReact()).__test
+  const { TaskActions, actionPlan, actionsFor } = (captured ?? globalThis.__taskHubBundle).factory(() => fakeReact()).__test
   const t = (key) => key
   const onWrite = () => {}
 
   // Tasks move wait -> doing -> done/closed; 「关闭」 is always last.
-  assert.deepEqual(actionsFor({ kind: 'task', status: 'wait' }), ['start', 'assign', 'close'])
+  assert.deepEqual(actionsFor({ kind: 'task', status: 'wait' }), ['start', 'finish', 'assign', 'close'])
   assert.deepEqual(actionsFor({ kind: 'task', status: 'doing' }), ['finish', 'assign', 'close'])
   assert.deepEqual(actionsFor({ kind: 'task', status: 'done' }), ['activate', 'assign', 'close'])
   assert.deepEqual(actionsFor({ kind: 'task', status: 'closed', completed: true }), ['activate', 'assign'])
@@ -667,31 +694,242 @@ test('write actions follow the item state', async () => {
   assert.deepEqual(actionsFor({ kind: 'bug', status: 'closed', completed: true }), ['activate', 'assign'])
   assert.deepEqual(actionsFor({ kind: 'story', requirementType: 'story' }), [])
 
-  assert.equal(WriteMenu({ story: { kind: 'story', requirementType: 'story' }, t, onWrite }), null)
-  assert.equal(WriteMenu({ story: { kind: 'task', status: 'done' }, t }), null)
+  // While an item is unstarted dispatch leads and every state change is tucked
+  // away; once under way the first state action is promoted instead.
+  assert.deepEqual(actionPlan({ kind: 'story', requirementType: 'story' }, onWrite, true), { primary: '', more: [] })
+  assert.deepEqual(actionPlan({ kind: 'task', status: 'wait' }, onWrite, true), { primary: '', more: ['start', 'finish', 'assign', 'close'] })
+  assert.deepEqual(actionPlan({ kind: 'task', status: 'doing' }, onWrite, false), { primary: 'finish', more: ['assign', 'close'] })
+  assert.deepEqual(actionPlan({ kind: 'task', status: 'done' }, onWrite, false), { primary: 'activate', more: ['assign', 'close'] })
+  assert.deepEqual(actionPlan({ kind: 'task', status: 'doing' }, undefined, false), { primary: '', more: [] })
 
-  // Rendered inline: no disclosure button, primary first, close outlined red.
-  const done = WriteMenu({ story: { kind: 'task', status: 'done' }, t, onWrite })
-  const buttons = done.props.children
-  assert.equal(buttons.length, 3)
-  assert.deepEqual(buttons.map((button) => button.props.children), ['action_activate', 'action_assign', 'action_close'])
+  const buttonsOf = (node) => expand(node).filter((entry) => entry.type === 'button')
+  const labelsOf = (node) => buttonsOf(node).map((entry) => entry.props.children)
+  const moreButtonOf = (node) => buttonsOf(node).find((entry) => /\btt-more-btn\b/.test(String(entry.props.className ?? '')))
+  const actionsOf = (story) => TaskActions({ story, t, onDispatch: () => {}, onWrite: () => {} })
+
+  // Wait: dispatch is the only blue button; start/finish/assign/close live in 更多.
+  const waiting = actionsOf({ id: 'task-1', kind: 'task', status: 'wait' })
+  assert.deepEqual(labelsOf(waiting), ['dispatch', 'more'])
+  let buttons = buttonsOf(waiting)
   assert.match(buttons[0].props.className, /tt-btn-primary/)
-  assert.doesNotMatch(buttons[1].props.className, /tt-btn-primary|tt-btn-danger/)
-  assert.match(buttons[2].props.className, /tt-btn-danger/)
-  assert.doesNotMatch(render(done), /⋯/)
+  assert.match(buttons[1].props.className, /\btt-more-btn\b/)
+  assert.equal(buttons[1].props['aria-expanded'], 'false')
+  assert.doesNotMatch(render(waiting), /action_start/)
 
-  // Dispatch is the main button only while nobody has started the work.
-  const card = (story) => TaskActions({ story, t, onDispatch: () => {}, onWrite: () => {} }).props.children
-  const waiting = card({ kind: 'task', status: 'wait' })
-  assert.match(waiting[1].props.className, /tt-btn-primary/)
-  assert.equal(waiting[2], null)
-  const doing = card({ kind: 'task', status: 'doing' })
-  assert.doesNotMatch(doing[1].props.className, /tt-btn-primary/)
-  const finished = card({ kind: 'task', status: 'done', completed: true })
-  assert.doesNotMatch(finished[1].props.className, /tt-btn-primary/)
-  // A finished item says why dispatching again needs a reactivation first.
-  assert.equal(finished[2].props.className, 'tt-hint tt-action-hint')
-  assert.equal(finished[2].props.children, 'dispatchCompletedHint')
+  // Doing: the state transition is primary, dispatch is secondary.
+  const doing = actionsOf({ id: 'task-2', kind: 'task', status: 'doing' })
+  buttons = buttonsOf(doing)
+  assert.deepEqual(buttons.map((entry) => entry.props.children), ['action_finish', 'dispatch', 'more'])
+  assert.match(buttons[0].props.className, /tt-btn-primary/)
+  assert.doesNotMatch(buttons[1].props.className, /tt-btn-primary/)
+
+  // Done: reactivate leads, and the hint explains why dispatch needs it first.
+  const finished = actionsOf({ id: 'task-3', kind: 'task', status: 'done', completed: true })
+  buttons = buttonsOf(finished)
+  assert.deepEqual(buttons.map((entry) => entry.props.children), ['action_activate', 'dispatch', 'more'])
+  assert.match(buttons[0].props.className, /tt-btn-primary/)
+  assert.ok(expand(finished).some((entry) => entry.props.className === 'tt-hint tt-action-hint' && entry.props.children === 'dispatchCompletedHint'))
+
+  // A resolved bug leads with Close, but Close is outlined red, never a blue primary.
+  const resolved = actionsOf({ id: 'bug-1', kind: 'bug', status: 'resolved', resolved: true })
+  buttons = buttonsOf(resolved)
+  assert.equal(buttons[0].props.children, 'action_close')
+  assert.match(buttons[0].props.className, /tt-btn-danger/)
+  assert.doesNotMatch(buttons[0].props.className, /tt-btn-primary/)
+
+  // Read-only channel: dispatch is the only action, so it gets the primary style.
+  const readOnly = TaskActions({ story: { id: 'task-4', kind: 'task', status: 'doing' }, t, onDispatch: () => {} })
+  buttons = buttonsOf(readOnly)
+  assert.deepEqual(buttons.map((entry) => entry.props.children), ['dispatch'])
+  assert.match(buttons[0].props.className, /tt-btn-primary/)
+
+  // The 更多 disclosure expands the tray in place; choosing an action closes it.
+  let trayOpen = false
+  const written = []
+  const StateReact = fakeReact()
+  StateReact.useState = (initial) => [trayOpen, (next) => { trayOpen = typeof next === 'function' ? next(trayOpen) : next }]
+  const StateActions = (captured ?? globalThis.__taskHubBundle).factory(() => StateReact).__test.TaskActions
+  const story = { id: 'task-5', uid: 'task-5', kind: 'task', status: 'wait' }
+  const closed = StateActions({ story, t, onDispatch: () => {}, onWrite: (...args) => written.push(args) })
+  moreButtonOf(closed).props.onClick()
+  assert.equal(trayOpen, true)
+  const opened = StateActions({ story, t, onDispatch: () => {}, onWrite: (...args) => written.push(args) })
+  const trayButtons = buttonsOf(opened)
+  assert.deepEqual(trayButtons.map((entry) => entry.props.children), ['dispatch', 'more', 'action_start', 'action_finish', 'action_assign', 'action_close'])
+  assert.match(trayButtons.find((entry) => entry.props.children === 'action_close').props.className, /tt-btn-danger/)
+  trayButtons.find((entry) => entry.props.children === 'action_start').props.onClick()
+  assert.equal(trayOpen, false)
+  assert.deepEqual(written, [[story, 'start']])
+
+  // While the tray is open it listens for Escape and outside clicks, and
+  // removes both listeners as soon as it closes.
+  const listeners = new Map()
+  let effectCleanup
+  let listenerOpen = false
+  const ListenerReact = fakeReact()
+  ListenerReact.useState = (initial) => [listenerOpen, (next) => { listenerOpen = typeof next === 'function' ? next(listenerOpen) : next }]
+  ListenerReact.useEffect = (fn) => {
+    if (typeof effectCleanup === 'function') effectCleanup()
+    effectCleanup = fn()
+  }
+  const previousDocument = globalThis.document
+  globalThis.document = {
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    removeEventListener: (type) => listeners.delete(type),
+  }
+  try {
+    const ListenerActions = (captured ?? globalThis.__taskHubBundle).factory(() => ListenerReact).__test.TaskActions
+    const renderActions = () => ListenerActions({ story, t, onDispatch: () => {}, onWrite: () => {} })
+    moreButtonOf(renderActions()).props.onClick()
+    const withListeners = renderActions()
+    assert.ok(buttonsOf(withListeners).some((entry) => entry.props.children === 'action_start'))
+    assert.deepEqual([...listeners.keys()].sort(), ['keydown', 'mousedown'])
+    listeners.get('keydown')({ key: 'Escape' })
+    assert.equal(listenerOpen, false)
+    moreButtonOf(renderActions()).props.onClick()
+    renderActions()
+    listeners.get('mousedown')({ target: {} })
+    assert.equal(listenerOpen, false)
+    renderActions()
+    assert.equal(listeners.size, 0)
+  } finally {
+    globalThis.document = previousDocument
+  }
+})
+
+test('task cards merge metadata into one row and mark the external link', async () => {
+  let captured
+  globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }
+  await import('../lib/client.js')
+  const { TaskCard } = (captured ?? globalThis.__taskHubBundle).factory(() => fakeReact()).__test
+  const labels = {
+    due: '截止',
+    openSource: '在禅道打开',
+    priorityTip: '优先级：P1 最高，P4 最低',
+    priority: '优先级',
+    zentaoKindTask: '任务',
+    more: '更多',
+    moreActions: '更多操作',
+    moreActionsFor: '更多操作：{name}',
+    dispatch: '派发 Agent',
+  }
+  const t = (key) => labels[key] ?? key
+  const story = {
+    id: 'task-2467',
+    shortId: '#2467',
+    kind: 'task',
+    name: '每日福利领取迭代-backend',
+    owner: 'xinwei',
+    priority: '3',
+    priorityLabel: 'P3',
+    due: '2026-12-31 00:00:00',
+    url: 'https://zentao.example.com/task-view-2467.html',
+  }
+
+  const card = TaskCard({ story, t, onDispatch: () => {}, onWrite: () => {} })
+  assert.equal(card.type, 'article')
+  assert.equal(card.props.className, 'tt-card')
+  // Exactly one metadata row: kind, id, priority chip, due date.
+  assert.equal(card.props.children.length, 3)
+  const metaRow = card.props.children[0]
+  assert.equal(metaRow.props.className, 'tt-meta')
+  assert.equal(metaRow.props.children.length, 4)
+  assert.equal(metaRow.props.children[0].props.children, '任务')
+  assert.equal(metaRow.props.children[1].props.children, '#2467')
+  assert.equal(metaRow.props.children[2].props.className, 'tt-prio tt-prio-p3')
+  assert.equal(metaRow.props.children[2].props.children, 'P3')
+  assert.equal(metaRow.props.children[2].props.title, '优先级：P1 最高，P4 最低')
+  assert.match(render(metaRow), /截止 2026-12-31/)
+  // The owner is the current ZenTao account on every row of 「my work」; it no
+  // longer occupies a spot on the card.
+  assert.doesNotMatch(render(card), /xinwei/)
+
+  // The title is visibly a link to ZenTao: tooltip, external-link icon, hover style.
+  const title = card.props.children[1]
+  assert.equal(title.props.className, 'tt-card-title')
+  assert.equal(title.props.title, '在禅道打开')
+  assert.equal(title.props.href, story.url)
+  assert.equal(title.props.target, '_blank')
+  assert.equal(title.props.children[0].props.children, story.name)
+  assert.match(render(title), /<svg>/)
+  // The overflow trigger names the item so screen readers can tell rows apart.
+  const more = expand(card).find((node) => node.type === 'button' && /\btt-more-btn\b/.test(String(node.props?.className ?? '')))
+  assert.equal(more.props.children, '更多')
+  assert.equal(more.props['aria-label'], '更多操作：每日福利领取迭代-backend')
+
+  const high = TaskCard({ story: { ...story, priorityLabel: 'P1', due: '' }, t, onDispatch: () => {}, onWrite: () => {} })
+  assert.equal(high.props.children[0].props.children[2].props.className, 'tt-prio tt-prio-p1')
+  assert.equal(high.props.children[0].props.children.length, 3)
+
+  const noUrl = TaskCard({ story: { ...story, url: '' }, t, onDispatch: () => {}, onWrite: () => {} })
+  assert.doesNotMatch(render(noUrl.props.children[1]), /<svg>/)
+  assert.equal(noUrl.props.children[1].props.title, undefined)
+})
+
+test('a modal keeps its focus effect stable when the parent re-renders', async () => {
+  let captured
+  globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }
+  await import('../lib/client.js')
+
+  let previousFocus = 0
+  let targetFocus = 0
+  const previous = { focus: () => { previousFocus += 1 } }
+  const target = { focus: () => { targetFocus += 1 } }
+  const modalElement = { querySelector: () => target }
+  const keyListeners = new Map()
+  const realWindow = globalThis.window
+  const realDocument = globalThis.document
+  globalThis.window = {
+    addEventListener: (type, fn) => keyListeners.set(type, fn),
+    removeEventListener: (type) => keyListeners.delete(type),
+  }
+  globalThis.document = { activeElement: previous }
+  try {
+    const refs = []
+    let refCalls = 0
+    let previousDeps
+    let cleanup
+    let effectRuns = 0
+    const react = fakeReact()
+    // Stable refs across renders, like React: ref 0 is Modal's dialog ref,
+    // ref 1 is its close-handler ref.
+    react.useRef = (initial) => {
+      const index = refCalls++
+      if (!refs[index]) refs[index] = { current: index === 0 ? modalElement : initial }
+      return refs[index]
+    }
+    react.useEffect = (fn, deps = []) => {
+      const changed = !previousDeps || deps.length !== previousDeps.length || deps.some((dep, index) => !Object.is(dep, previousDeps[index]))
+      previousDeps = [...deps]
+      if (!changed) return
+      if (typeof cleanup === 'function') cleanup()
+      effectRuns += 1
+      cleanup = fn()
+    }
+    const { Modal } = (captured ?? globalThis.__taskHubBundle).factory(() => react).__test
+    let firstCloseCalls = 0
+    let secondCloseCalls = 0
+    const renderModal = (onClose) => {
+      refCalls = 0
+      return Modal({ t: (key) => key, title: 'demo', onClose, children: null })
+    }
+
+    renderModal(() => { firstCloseCalls += 1 })
+    // A parent re-render hands Modal a new arrow function (e.g. after typing).
+    renderModal(() => { secondCloseCalls += 1 })
+    assert.equal(effectRuns, 1, 'the mount effect must not rerun on a new onClose identity')
+    assert.equal(targetFocus, 1, 'focus stays inside the field the user is editing')
+    assert.equal(previousFocus, 0)
+    assert.equal(keyListeners.size, 1)
+    keyListeners.get('keydown')({ key: 'Escape' })
+    assert.deepEqual([firstCloseCalls, secondCloseCalls], [0, 1], 'Escape calls the latest onClose')
+    cleanup()
+    assert.equal(previousFocus, 1, 'closing restores focus to the opener')
+    assert.equal(keyListeners.size, 0)
+  } finally {
+    globalThis.window = realWindow
+    globalThis.document = realDocument
+  }
 })
 
 
@@ -733,7 +971,7 @@ test('a broken write plan cannot be confirmed, and roster failures are reported'
       onClose: () => {},
       ...patch,
     })
-  const confirmOf = (node) => find(node, (n) => n.type === 'button' && n.props?.children === 'writeConfirm')
+  const confirmOf = (node) => find(node, (n) => n.type === 'button' && n.props?.children === 'writeConfirm_assign')
 
   assert.equal(confirmOf(modal({})).props.disabled, false)
 
@@ -743,6 +981,47 @@ test('a broken write plan cannot be confirmed, and roster failures are reported'
 
   // A failing roster keeps its reason; it must not read as "nobody to pick".
   assert.ok(find(modal({ peopleError: '禅道返回 404' }), (n) => String(n.props?.hint ?? '').includes('404')))
+
+  // Button labels lose their ellipsis; the dialog title and confirm button
+  // say exactly which action is about to happen.
+  const labels = {
+    action_finish: '完成',
+    action_assign: '指派',
+    action_close: '关闭',
+    action_resolve: '解决',
+    writeTitle_task: '{action}任务 #{id}',
+    writeTitle_bug: '{action} Bug #{id}',
+    writeTitle_story: '{action}需求 #{id}',
+    writeConfirm_finish: '确认完成',
+    writeConfirm_close: '确认关闭',
+    writeConfirm_resolve: '确认解决',
+  }
+  const tt = (key) => labels[key] ?? key
+  const modalProps = {
+    t: tt,
+    item,
+    input: {},
+    setInput: () => {},
+    plan,
+    planError: '',
+    busy: false,
+    error: null,
+    resolutions: [],
+    bugTypes: [],
+    users: [],
+    peopleError: '',
+    onSubmit: () => {},
+    onClose: () => {},
+  }
+  const finishModal = WriteModal({ ...modalProps, action: 'finish' })
+  assert.equal(finishModal.props.title, '完成任务 #2260')
+  assert.match(render(finishModal), /确认完成/)
+  assert.doesNotMatch(render(finishModal), /确认回写/)
+  const closeModal = WriteModal({ ...modalProps, action: 'close' })
+  assert.equal(closeModal.props.title, '关闭任务 #2260')
+  assert.match(render(closeModal), /确认关闭/)
+  const bugModal = WriteModal({ ...modalProps, action: 'resolve', item: { ...item, id: 'bug-9', shortId: '#9', kind: 'bug' } })
+  assert.equal(bugModal.props.title, '解决 Bug #9')
 })
 
 test('containers are only offered when the list came from enumeration', async () => {

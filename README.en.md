@@ -47,6 +47,8 @@ or through the CLI: `zentao task start --task-id=31 --real-started=... --comment
 
 The dialog shows **the exact request or command first** and only sends after you confirm. Bug cards get a 「解决」 action with a `resolution` choice (fixed / notrepro / bydesign / duplicate / external / postponed / willnotfix / tostory) plus a note. After executing, the item is re-read and the state ZenTao actually stored is reported; if the re-read fails, the plugin says it could not verify instead of claiming success.
 
+Card actions are layered: an unstarted task promotes 「派发 Agent」 to the only primary button and tucks 「开始 / 完成 / 指派 / 关闭」 under the 「更多」 disclosure (an unstarted task can also be finished directly; the dialog prefills its actual start from the task's start/opened date and lets you change it). Once the work is under way the first state transition (e.g. 「完成」, 「重新激活」) becomes primary and dispatch is secondary; 「关闭」 stays red and lives in the overflow tray, and completed items explain that dispatching again needs reactivation first. Button labels carry no ellipsis; the dialog title and confirm button name the action instead (e.g. 「完成任务 #2467」 / 「确认完成」). The card metadata is merged into one row (kind · id · priority chip · due date), and the external-link icon beside the title says the title opens ZenTao. Board columns are capped at 300–340px; a lone status group becomes an auto-fill card grid, empty status columns are hidden while the rest follow ZenTao's workflow order, and board / list stay switchable.
+
 ## One API limitation worth stating
 
 ZenTao API 2.0's 239 paths contain **no standalone "add comment" endpoint** — `comment` only rides on a state transition (`start` / `finish` / `close` / `resolve` / `activate`). So "write a note back" is always also a state change; for a dispatch that is exactly `start`, which is semantically right. See [docs/zentao-api-notes.md](docs/zentao-api-notes.md): every endpoint, method and required field there was read out of the `zentao-api` SDK's machine-readable definitions, not guessed.
@@ -78,7 +80,7 @@ Open 「设置」 in the panel:
 
 ## Dispatch
 
-1. The panel lists items where 处理人 = me, newest first, filtered by 未完成 / 已完成 / 全部, by container, and searchable by id, parent id or title.
+1. The panel lists items where 处理人 = me, newest first, filtered by 未完成 / 已完成 / 全部, switchable between board / list (plus the matrix for bugs), filtered by container, and searchable by id, parent id or title.
 2. Pick one, then continue the original conversation or open a new one. A first dispatch asks for the workspace, the **branch name** (validated with `git check-ref-format`), worktree and base branch.
 3. The plugin creates or reuses a worktree, sets up the workspace and session, writes the title, source link, full body, references and environment into the session's **composer draft** (downloading images and attachments from the body), renames the session to `<branch> · <title>`, and jumps there. **Nothing is sent for you.**
 4. If the item is a task still 未开始, the write-back dialog follows immediately so the plan can mark it 进行中 and record which dispatch started it.
@@ -94,7 +96,7 @@ Open 「设置」 in the panel:
 ## Development
 
 ```bash
-npm test     # 115 tests: pure helpers, the three read channels, write planning/execution, git flows, host routes, client rendering and the badge
+npm test     # 117 tests: pure helpers, the three read channels, write planning/execution, git flows, host routes, client rendering and the badge
 ```
 
 An installed bundle needs a DSH restart to load the new JS generation.
@@ -108,6 +110,14 @@ An installed bundle needs a DSH restart to load the new JS generation.
 - The plugin does not plan the work; the dispatched agent does.
 
 ## Changelog
+
+### 0.4.0
+
+- **Task card redesign**: a single status group no longer stretches one column across the whole window; columns are capped at 300–340px and a lone group becomes an auto-fill card grid. Board / list / matrix are switchable, status columns follow ZenTao's workflow order, and empty columns are hidden.
+- **Action hierarchy**: one primary button per card — dispatch leads for unstarted tasks and the rest move under 「更多」; the first state transition leads once work is under way; 「关闭」 stays red. Unstarted tasks can now be finished directly, with actual start, consumed hours and finished date prefilled in the dialog and still editable.
+- **Card metadata**: kind, id, priority chip and due date merge into one row and the repeated owner is gone; the title gets an external-link icon; priority colours meet AA contrast; the list view gets the same priority chip, external-link icon and a labelled created date.
+- **Copy and dialogs**: button labels lose their ellipses; the write-back dialog title and confirm button name the action (e.g. 「完成任务 #2467」 / 「确认完成」); the modal no longer jumps focus back to the close button on a parent re-render, and opens on a form field first.
+- Tests grew from 115 to 117.
 
 ### 0.3.0
 
