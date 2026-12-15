@@ -251,6 +251,43 @@ test('opening a session resolves the service per click and explains failures', a
   assert.equal((await lazy.prepareDraft({ ...record, continuation: true })).applied, 'applied')
   assert.deepEqual(initialized.at(-1), { prompt: '需求正文', whenDraftExists: 'keep' })
   assert.deepEqual(opened.slice(-2), ['session-new', 'session-new'])
+
+  // Draft attachments: the composer's createDrafts now takes uploadImages,
+  // and this root Session accepts staged image uploads.
+  const createCalls = []
+  const addedIds = []
+  late.conversation.input.shellFor = () => ({
+    snapshot: { draft: '需求正文', draftRev: 3, attachmentIds: [] },
+    addAttachments: (ids) => {
+      addedIds.push(ids)
+      return true
+    },
+  })
+  late.conversation.createDrafts = (sessionId, files, uploadImages) => {
+    createCalls.push({ sessionId, uploadImages, names: files.map((file) => file.name) })
+    return files.map((_, index) => ({ id: 'draft-' + index }))
+  }
+  blank = true
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(new Uint8Array([1, 2, 3]), {
+    headers: { 'content-type': 'image/png' },
+  })
+  try {
+    const attached = await lazy.prepareDraft({
+      sessionId: 'session-new',
+      draft: {
+        draftId: 'draft-1',
+        text: '需求正文',
+        assets: [{ index: 0, name: 'spec.png', mediaType: 'image/png' }],
+      },
+    })
+    assert.equal(attached.applied, 'applied')
+    assert.equal(attached.attachments, 1)
+    assert.deepEqual(createCalls, [{ sessionId: 'session-new', uploadImages: true, names: ['spec.png'] }])
+    assert.deepEqual(addedIds, [['draft-0']])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 function expand(node, out = []) {
@@ -526,6 +563,18 @@ test('a new conversation on a dispatched task shows the saved branch and skips c
   const extra = nodes.find((node) => node.type === 'details')
   assert.equal(extra.props.open, undefined)
   assert.ok(!nodes.some((node) => node.type === 'input' || node.type === 'select'))
+})
+
+test('custom modal overlay excludes itself from the Desktop window drag region', () => {
+  const { DispatchModal } = globalThis.__taskHubBundle.factory(() => fakeReact()).__test
+  const nodes = expand(DispatchModal({
+    t: (key) => key,
+    story: { id: 'story-3', name: '业务需求' },
+    form: { conversation: 'new', prompt: '' },
+  }))
+  const overlay = nodes.find((node) => node.props?.className === 'tt-overlay')
+  assert.ok(overlay, 'the modal should render its overlay')
+  assert.ok('data-window-drag-exclude' in overlay.props)
 })
 
 test('the sidebar icon stays a glyph and the count lives in the label', async () => {

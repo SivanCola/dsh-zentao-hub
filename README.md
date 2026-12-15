@@ -76,7 +76,7 @@ dsh plugin --profile web add github:SivanCola/dsh-zentao-hub    # 或从 GitHub 
 
 > **包名与仓库名**：都是 `dsh-zentao-hub`。刻意避开了 `dsh-zentao`——那个名字在 npm 上属于别人的无关插件。
 
-装完重启 `dsh web`，侧边栏会出现「禅道」。桌面端请在应用内的 **设置 → 插件** 里安装。需要 DSH 0.2.1+。用 `cli` 通道还需要 `npm i -g zentao-cli`（建议 0.4.4+）并先 `zentao auth login`。
+装完重启 `dsh web`，侧边栏会出现「禅道」。桌面端请在应用内的 **设置 → 插件** 里安装。需要 DSH 0.2.1+，已适配 0.3.x（0.3.0-rc.2 实测）。用 `cli` 通道还需要 `npm i -g zentao-cli`（建议 0.4.4+）并先 `zentao auth login`。
 
 ## 首次配置
 
@@ -110,7 +110,7 @@ dsh plugin --profile web add github:SivanCola/dsh-zentao-hub    # 或从 GitHub 
 ## 开发
 
 ```bash
-npm test     # 114 项：纯函数、v1/v2/cli 三条读通道、回写计划与执行、git 流程、宿主路由、客户端渲染与角标
+npm test     # 115 项：纯函数、v1/v2/cli 三条读通道、回写计划与执行、git 流程、宿主路由、客户端渲染与角标
 ```
 
 改完代码后，已安装的 bundle 需要重启 DSH 才会加载新的 JS 代次。
@@ -130,6 +130,13 @@ npm test     # 114 项：纯函数、v1/v2/cli 三条读通道、回写计划与
 - 不代替 Agent 执行计划；派发后由会话里的 Agent 自己规划与实现。
 
 ## 更新记录
+
+### 0.3.0
+
+- **适配 DSH 0.3.x**：`engines.dsh` 从 `<0.3.0-0` 放宽到 `<0.4.0-0`，0.3.0-rc.2 实测加载成功（DSH 0.2.1+ 仍然支持）。
+- **修复草稿附件**：DSH 0.3 给 `conversation.createDrafts(sessionId, files, uploadImages)` 增加了第三个参数；现在传入 `true`，图片附件会走图片草稿上传。
+- **macOS Desktop 浮层**：弹窗遮罩声明 `data-window-drag-exclude`，避免被窗口拖动区域拦截。
+- 测试从 114 项增到 115 项。
 
 ### 0.2.1
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-zentao-hub",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
   "description": "ZenTao panel for DSH: list the requirements, tasks and bugs assigned to you through the REST API or zentao-cli, dispatch an agent on a branch you name, and write the outcome back.",
   "license": "MIT",
@@ -25,7 +25,7 @@
   ],
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.2.1-0 <0.3.0-0"
+    "dsh": ">=0.2.1-0 <0.4.0-0"
   },
   "publishConfig": {
     "access": "public"

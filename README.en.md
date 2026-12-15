@@ -60,7 +60,7 @@ dsh plugin --profile web add github:SivanCola/dsh-zentao-hub    # or straight fr
 
 > **Package and repo name** are both `dsh-zentao-hub`. The name avoids `dsh-zentao`, which belongs to an unrelated plugin on npm.
 
-Restart `dsh web` afterwards; a 「禅道」 entry appears in the sidebar. On desktop, install from **Settings → Plugins**. Requires DSH 0.2.1+. The `cli` channel additionally needs `npm i -g zentao-cli` (0.4.4+ recommended) and a prior `zentao auth login`.
+Restart `dsh web` afterwards; a 「禅道」 entry appears in the sidebar. On desktop, install from **Settings → Plugins**. Requires DSH 0.2.1+; tested on 0.3.x (0.3.0-rc.2). The `cli` channel additionally needs `npm i -g zentao-cli` (0.4.4+ recommended) and a prior `zentao auth login`.
 
 ## First configuration
 
@@ -94,7 +94,7 @@ Open 「设置」 in the panel:
 ## Development
 
 ```bash
-npm test     # 114 tests: pure helpers, the three read channels, write planning/execution, git flows, host routes, client rendering and the badge
+npm test     # 115 tests: pure helpers, the three read channels, write planning/execution, git flows, host routes, client rendering and the badge
 ```
 
 An installed bundle needs a DSH restart to load the new JS generation.
@@ -108,6 +108,13 @@ An installed bundle needs a DSH restart to load the new JS generation.
 - The plugin does not plan the work; the dispatched agent does.
 
 ## Changelog
+
+### 0.3.0
+
+- **DSH 0.3.x compatibility**: `engines.dsh` widens from `<0.3.0-0` to `<0.4.0-0`; loaded on 0.3.0-rc.2, DSH 0.2.1+ is still supported.
+- **Draft attachments**: DSH 0.3 added a third argument to `conversation.createDrafts(sessionId, files, uploadImages)`; it now receives `true`, so image attachments upload as image drafts.
+- **macOS Desktop overlay**: the modal backdrop declares `data-window-drag-exclude` so the window drag region no longer takes over the dialog.
+- Tests grew from 114 to 115.
 
 ### 0.2.1
 
