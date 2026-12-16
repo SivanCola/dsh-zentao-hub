@@ -25,6 +25,27 @@
 | 解决 Bug | PUT | `/bugs/{bugID}/resolve` | `resolution`(必填)、`resolvedDate`、`resolvedBuild`、`assignedTo`、`comment` |
 | 关闭 Bug | PUT | `/bugs/{bugID}/close` | `comment`、`assignedTo` |
 
+## 业务失败也是 HTTP 200
+
+API v2 的控制器 `send(array('result' => 'fail', ...))` 会由 API 层把 `result` 改写成 `status`，
+HTTP 状态仍是 200：
+
+```json
+{ "status": "fail", "message": "Task does not exist." }
+```
+
+字段校验失败时 `message` 可能是 `{ "currentConsumed": ["总计消耗为0时不能完成任务，请填写本次消耗工时"] }`，
+所以必须检查响应体的 `status`（或 `result`）是否为 `fail`，不能只看 `response.ok`。
+完成任务的接口也会校验：当任务累计消耗为 0 且 `currentConsumed` 为 0 时，禅道会拒绝完成。
+
+框架自身的拒绝另有一套拼写和字段，同样返回 HTTP 200，而且**不带 token**：
+
+```json
+{ "status": "failed", "reason": "登录失败，请检查您的用户名或密码是否填写正确。" }
+```
+
+因此判断失败要把 `fail` 和 `failed` 一起认，取消息时 `message` 与 `reason` 都要看。
+
 ## 一个必须承认的限制
 
 239 条路径里**没有独立的「加备注」端点**。`comment` 只挂在状态流转上

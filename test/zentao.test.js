@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   apiRoot,
+  callApi,
   fetchMe,
   fetchMyItems,
   fetchMyWork,
@@ -428,4 +429,67 @@ test('a network failure does not pin the auto channel to v1', async () => {
   // v1 that a single blip used to leave behind.
   const healthy = async (url) => (String(url).endsWith('/users/login') ? json({ token: 'v2' }) : json({}))
   assert.equal(await resolveVersion({ baseUrl: BASE, version: 'auto', credentials: CREDS, fetchImpl: healthy }), 'v2')
+})
+
+test('v2 business failures with HTTP 200 are errors, not empty data', async () => {
+  resetZentaoTokens()
+  const fetchImpl = async (url, init) => {
+    const parsed = new URL(url)
+    if (parsed.pathname === '/api.php/v2/users/login') return json({ token: 'v2' })
+    if (parsed.pathname === '/api.php/v2/my/tasks') {
+      return json({ status: 'fail', message: '没有权限查看任务' })
+    }
+    if (parsed.pathname === '/api.php/v2/tasks/1/finish' && init?.method === 'PUT') {
+      return json({ status: 'fail', message: { currentConsumed: ['本次消耗必须大于 0'] } })
+    }
+    throw new Error(`unexpected ${url}`)
+  }
+  await assert.rejects(
+    () => fetchMyItems({ baseUrl: BASE, version: 'v2', credentials: CREDS, scope: 'project', fetchImpl }),
+    (error) => error.code === 'zentao/api-failed' && /没有权限查看任务/.test(error.message),
+  )
+  await assert.rejects(
+    () => callApi({
+      baseUrl: BASE,
+      version: 'v2',
+      credentials: CREDS,
+      path: '/tasks/1/finish',
+      method: 'PUT',
+      body: {},
+      fetchImpl,
+    }),
+    (error) => error.code === 'zentao/api-failed' && /本次消耗必须大于 0/.test(error.message),
+  )
+})
+
+test('a rejected v2 login is an auth failure, not a signal to fall back to v1', async () => {
+  resetZentaoTokens()
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith('/api.php/v2/users/login')) {
+      return json({ status: 'fail', message: '账号或密码错误' })
+    }
+    throw new Error(`unexpected ${url}`)
+  }
+  await assert.rejects(
+    () => resolveVersion({ baseUrl: BASE, version: 'auto', credentials: CREDS, fetchImpl }),
+    (error) => error.code === 'zentao/auth-failed' && /账号或密码错误/.test(error.message),
+  )
+})
+
+test('the framework refusal (status failed + reason) is read as a failure too', async () => {
+  resetZentaoTokens()
+  // Live shape of a wrong password on api.php/v2: HTTP 200, no token, and the
+  // reason under `reason` rather than `message`.
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith('/api.php/v2/users/login')) {
+      return json({ status: 'failed', reason: '登录失败，请检查您的用户名或密码是否填写正确。' })
+    }
+    throw new Error(`unexpected ${url}`)
+  }
+  await assert.rejects(
+    () => resolveVersion({ baseUrl: BASE, version: 'auto', credentials: CREDS, fetchImpl }),
+    (error) =>
+      error.code === 'zentao/auth-failed' &&
+      /登录失败，请检查您的用户名或密码/.test(error.message),
+  )
 })

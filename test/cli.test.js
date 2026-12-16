@@ -291,6 +291,42 @@ test('executeWrite PUTs the v2 transition and re-reads the item', async () => {
   assert.equal(result.verification.statusLabel, '进行中')
 })
 
+test('executeWrite reports a v2 business failure returned with HTTP 200', async () => {
+  resetZentaoTokens()
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    const parsed = new URL(url)
+    calls.push(`${init?.method ?? 'GET'} ${parsed.pathname}`)
+    if (parsed.pathname === '/api.php/v2/users/login') return json({ token: 'tk' })
+    if (parsed.pathname === '/api.php/v2/tasks/2467/finish') {
+      return json({
+        status: 'fail',
+        message: { currentConsumed: ['总计消耗为0时不能完成任务，请填写本次消耗工时'] },
+      })
+    }
+    throw new Error(`unexpected ${url}`)
+  }
+  await assert.rejects(
+    executeWrite({
+      settings: { zentao: { baseUrl: BASE, transport: 'v2' } },
+      credentials: { account: 'spring', password: 'pw' },
+      item: { id: 'task-2467', kind: 'task', remoteId: '2467', name: '每日福利领取迭代-backend' },
+      action: 'finish',
+      input: { currentConsumed: 0, realStarted: '2026-12-08 18:32:17', finishedDate: '2026-12-15 16:02:09' },
+      fetchImpl,
+    }),
+    (error) => {
+      assert.equal(error.code, 'zentao/api-failed')
+      assert.match(error.message, /总计消耗为0时不能完成任务/)
+      return true
+    },
+  )
+  assert.ok(
+    !calls.some((call) => call.endsWith('/tasks/2467')),
+    'a rejected write must not be re-read and reported as applied',
+  )
+})
+
 function req(url) {
   return url
 }

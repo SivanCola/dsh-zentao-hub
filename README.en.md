@@ -113,6 +113,13 @@ Releases use npm Trusted Publishing: add a GitHub Actions trusted publisher on n
 
 ## Changelog
 
+### 0.4.1
+
+- **Fixed: 「完成」 appeared to do nothing**. ZenTao's REST v2 answers a business failure with HTTP 200 and a body of `{"status":"fail","message":…}`. The client only checked `response.ok`, so a refusal was treated as success: the dialog closed, the toast said it had been written back, and the board did not change. `status` / `result` of `fail` or `failed` now raises `zentao/api-failed`, and the dialog stays open with ZenTao's own wording (e.g. 「总计消耗为0时不能完成任务，请填写本次消耗工时」).
+- **Field-level errors are flattened**: when `message` is nested per field (`{ currentConsumed: [ … ] }`) the text is joined into one readable line instead of `[object Object]`.
+- **A rejected login is no longer misread**: the framework refuses with `{"status":"failed","reason":…}`, which is now recognised as `zentao/auth-failed` carrying the server's reason — no more 「禅道没有返回登录 Token」, and `auto` no longer mistakes it for an older build and falls back to v1.
+- The API notes document both failure shapes; tests grew from 117 to 121.
+
 ### 0.4.0
 
 - **Task card redesign**: a single status group no longer stretches one column across the whole window; columns are capped at 300–340px and a lone group becomes an auto-fill card grid. Board / list / matrix are switchable, status columns follow ZenTao's workflow order, and empty columns are hidden.
